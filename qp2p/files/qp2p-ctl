@@ -101,9 +101,19 @@ read_config() {
 # 直连信息只能从日志里读：CLI 没有 --json，status 也不吐 rtt。
 read_links() {
 	: > "$LINKS_CACHE"
+	# 0.2.0 的数据面 v2 不再打印 rtt（懒建连下没有握手 RTT 统计），
+	# 两种行都要认：旧格式 "name (ip) rtt=12.3ms" 记延迟，新格式 "name (ip)" 只记已建连。
 	logread 2>/dev/null | grep -a '直连已建立' | tail -n 100 \
-		| sed -n 's/.*直连已建立：\(.*\) (\([0-9.]*\)) rtt=\([0-9.]*\)ms.*/\1|\3/p' \
+		| sed -n \
+			-e 's/.*直连已建立：\(.*\) (\([0-9.]*\)) rtt=\([0-9.]*\)ms.*/\1|\3/p' \
+			-e 's/.*直连已建立：\(.*\) (\([0-9.]*\)).*/\1|/p' \
 		>> "$LINKS_CACHE" 2>/dev/null || true
+}
+
+# 日志里出现过「直连已建立」就算这条链在（v2 没有 rtt 也能统计台数）。
+link_known() {
+	[ -s "$LINKS_CACHE" ] || return 1
+	grep -qF "$1|" "$LINKS_CACHE" 2>/dev/null
 }
 
 link_rtt() {
@@ -114,7 +124,7 @@ link_rtt() {
 # ---------------------------------------------------------------- 状态
 
 peers_json() {
-	local sep p_name p_ip p_state p_cands p_rtt
+	local sep p_name p_ip p_state p_cands p_rtt linked
 
 	printf '['
 	[ -s "$PEERS_CACHE" ] || { printf ']'; return 0; }
@@ -123,17 +133,19 @@ peers_json() {
 	while IFS='|' read -r p_name p_ip p_state p_cands; do
 		[ -n "$p_name" ] || continue
 		p_rtt=$(link_rtt "$p_name")
-		printf '%s{"name":%s,"ip":%s,"state":%s,"cands":%s,"rtt":%s}' \
+		if link_known "$p_name"; then linked=true; else linked=false; fi
+		printf '%s{"name":%s,"ip":%s,"state":%s,"cands":%s,"rtt":%s,"linked":%s}' \
 			"$sep" "$(jstr "$p_name")" "$(jstr "$p_ip")" "$(jstr "$p_state")" \
 			"${p_cands:-0}" \
-			"$(if [ -n "$p_rtt" ]; then printf '"%s"' "$p_rtt"; else printf 'null'; fi)"
+			"$(if [ -n "$p_rtt" ]; then printf '"%s"' "$p_rtt"; else printf 'null'; fi)" \
+			"$linked"
 		sep=','
 	done < "$PEERS_CACHE"
 	printf ']'
 }
 
 do_state() {
-	local running=0 enabled joined=0 version dev mtu bind port idle routes stun name transport
+	local running=0 enabled joined=0 version dev mtu bind port idle routes stun name
 	local busy_poll
 	local lan_access peer_to_lan lan_zone
 
@@ -154,7 +166,6 @@ do_state() {
 	routes=$(uci_get routes)
 	stun=$(uci_get stun)
 	name=$(uci_get name)
-	transport=$(uci_get transport);	transport=${transport:-auto}
 	busy_poll=$(uci_get busy_poll);		busy_poll=${busy_poll:-0}
 	lan_access=$(uci_get_bool lan_access 1)
 	peer_to_lan=$(uci_get_bool peer_to_lan 0)
@@ -166,7 +177,6 @@ do_state() {
 "token_hint":$(jstr "$token_hint"),
 "dev":$(jstr "$dev"),"mtu":$mtu,"bind":$(jstr "$bind"),"port":$port,"idle":$idle,
 "routes":$(jstr "$routes"),"stun":$(jstr "$stun"),"name":$(jstr "$name"),
-"transport":$(jstr "$transport"),
 "busy_poll":$(jstr "$busy_poll"),
 "lan_access":$lan_access,"peer_to_lan":$peer_to_lan,"lan_zone":$(jstr "$lan_zone"),
 "peers":$(peers_json)}
@@ -255,14 +265,21 @@ do_apply() {
 	v=$(uci_get idle);	[ -n "$v" ] && $PROG config set idle "$v" --data-dir "$DATA_DIR" >/dev/null 2>&1
 	v=$(uci_get stun);	[ -n "$v" ] && $PROG config set stun "$v" --data-dir "$DATA_DIR" >/dev/null 2>&1
 
-	# 信令传输方式（auto / ws / poll）是 0.1.7 才加的键，老版本没有。
-	# 这里故意忽略 config set 的失败：升级前不能让 apply 整个挂掉，
-	# 值本身由 LuCI 的下拉框限制，不会出现非法值。
-	v=$(uci_get transport)
-	if [ -n "$v" ] && [ "$v" != auto ]; then
-		$PROG config set transport "$v" --data-dir "$DATA_DIR" >/dev/null 2>&1 || true
-	else
-		$PROG config unset transport --data-dir "$DATA_DIR" >/dev/null 2>&1 || true
+	# 信令传输方式在 0.2.0 已删除（事件只走 WebSocket）：只清掉旧配置里的残留键。
+	# 旧版本（0.1.x）不认识也无所谓，unset 是静默的。
+	$PROG config unset transport --data-dir "$DATA_DIR" >/dev/null 2>&1 || true
+
+	# 可选通行口令（0.2.0+）：UCI 里存的是口令原文（/etc/config/qp2p 仅 root 可读），
+	# 这里调用 config set psk 由二进制做 Argon2id 派生，config.toml 里只落 psk_key。
+	# 还没入网时先跳过，join 成功后再 apply 一次就会带上。
+	if [ -s "$DATA_DIR/config.toml" ]; then
+		v=$(uci_get psk)
+		if [ -n "$v" ]; then
+			$PROG config set psk "$v" --data-dir "$DATA_DIR" >/dev/null 2>&1 \
+				|| { echo "通行口令不合法（至少 8 个字符）"; return 1; }
+		else
+			$PROG config unset psk --data-dir "$DATA_DIR" >/dev/null 2>&1 || true
+		fi
 	fi
 
 	# 拥塞控制在 0.1.16+195 从上游整条删掉了（quinn 的 BBR 有 bug，

@@ -15,7 +15,7 @@
 		"order": 10,
 		"action": {
 			"type": "view",
-			"path": "qp2p/overview-v4"
+			"path": "qp2p/overview-v5"
 		}
 	},
 
@@ -24,7 +24,7 @@
 		"order": 20,
 		"action": {
 			"type": "view",
-			"path": "qp2p/settings-v14"
+			"path": "qp2p/settings-v15"
 		}
 	},
 
