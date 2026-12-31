@@ -14,7 +14,7 @@ DATA_DIR=/etc/qp2p
 PIDFILE=/var/run/qp2p.pid
 
 start_service() {
-	local enabled dev bind port
+	local enabled dev bind port log_level rust_log
 
 	config_load qp2p
 	config_get_bool enabled main enabled 0
@@ -36,6 +36,14 @@ start_service() {
 	config_get dev main dev 'qp2p0'
 	config_get bind main bind '0.0.0.0'
 	config_get port main port '51820'
+	# 日志打印等级（LuCI 日志页可改）：传给 qp2p 的 RUST_LOG。
+	# 只影响 tracing 日志（[runner]/[wire] 等），用户提示行不受影响。
+	config_get log_level main log_level 'warn'
+	case "$log_level" in
+		info)	rust_log='qp2p=info,qp2p_core=info' ;;
+		debug)	rust_log='qp2p=debug,qp2p_core=debug' ;;
+		*)	rust_log='qp2p=warn,qp2p_core=warn' ;;
+	esac
 
 	# UCI 是唯一来源：每次启动都把设置同步进 config.toml，避免两份配置打架
 	$CTL apply >/dev/null 2>&1
@@ -44,6 +52,7 @@ start_service() {
 	# 显式带 --bind：0.2.0 的 v2 数据面在「没给 --bind 且 listen 是默认 51820」时
 	# 会改按 node_id 派生一个高位端口，路由器上会破坏固定的端口/防火墙规则。
 	procd_set_param command /usr/bin/qp2p up --data-dir "$DATA_DIR" --bind "$bind:$port"
+	procd_set_param env RUST_LOG="$rust_log"
 	procd_set_param pidfile "$PIDFILE"
 	# 崩溃自动拉起：1 小时内最多 5 次，超过就停下等人工处理
 	procd_set_param respawn 3600 5 0

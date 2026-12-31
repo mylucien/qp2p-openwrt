@@ -9,7 +9,7 @@ LUCI_DESCRIPTION:=Web UI for the qp2p mesh VPN: overview, settings and log
 LUCI_DEPENDS:=+luci-base +qp2p
 LUCI_PKGARCH:=all
 
-PKG_VERSION:=1.0.1
+PKG_VERSION:=1.0.2
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=lucien
