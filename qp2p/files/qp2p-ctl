@@ -422,10 +422,11 @@ do_log() {
 # ---------------------------------------------------------------- 防火墙
 
 do_firewall() {
-	local dev lan_zone lan_access peer_to_lan cidr
+	local dev lan_zone wan_zone lan_access peer_to_lan cidr port
 
 	dev=$(uci_get dev);		dev=${dev:-qp2p0}
 	lan_zone=$(uci_get lan_zone);	lan_zone=${lan_zone:-lan}
+	wan_zone=$(uci_get wan_zone);	wan_zone=${wan_zone:-wan}
 	lan_access=$(uci_get_bool lan_access 1)
 	peer_to_lan=$(uci_get_bool peer_to_lan 0)
 	read_config
@@ -434,6 +435,22 @@ do_firewall() {
 	uci -q delete firewall.qp2p
 	uci -q delete firewall.qp2p_lan_in
 	uci -q delete firewall.qp2p_lan_out
+	uci -q delete firewall.allow_qp2p_udp
+
+	# 放行底层 UDP 监听端口的入站。手机流量/对称 NAT 后面的对端只能它主动
+	# 从新的源端口打回来（打洞）；wan 默认 input=REJECT 会把这种「未请求的入站」
+	# 在 input_wan 直接丢掉，表现是对端显示在线但一直连不上。
+	# 只开这一个 UDP 端口，其它入站仍按 wan 的默认策略处理。
+	port=$(uci_get port);	port=${port:-51820}
+	case "$port" in ''|*[!0-9]*) port=51820 ;; esac
+	if [ "$port" != 0 ]; then
+		uci set firewall.allow_qp2p_udp=rule
+		uci set firewall.allow_qp2p_udp.name='Allow-qp2p-UDP'
+		uci set firewall.allow_qp2p_udp.src="$wan_zone"
+		uci set firewall.allow_qp2p_udp.proto='udp'
+		uci set firewall.allow_qp2p_udp.dest_port="$port"
+		uci set firewall.allow_qp2p_udp.target='ACCEPT'
+	fi
 
 	if [ "$lan_access" = 1 ] || [ "$peer_to_lan" = 1 ]; then
 		uci set firewall.qp2p=zone
@@ -482,7 +499,7 @@ do_firewall() {
 	fi
 
 	/etc/init.d/firewall reload >/dev/null 2>&1
-	echo "防火墙已更新（局域网→qp2p=${lan_access}，qp2p→局域网=${peer_to_lan}）"
+	echo "防火墙已更新（局域网→qp2p=${lan_access}，qp2p→局域网=${peer_to_lan}，放行 UDP ${port}）"
 }
 
 do_restart() {
