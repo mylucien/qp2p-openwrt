@@ -24,7 +24,7 @@
 		"order": 20,
 		"action": {
 			"type": "view",
-			"path": "qp2p/settings-v15"
+			"path": "qp2p/settings-v16"
 		}
 	},
 

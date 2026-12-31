@@ -146,7 +146,7 @@ peers_json() {
 
 do_state() {
 	local running=0 enabled joined=0 version dev mtu bind port idle routes stun name
-	local busy_poll log_level
+	local busy_poll log_level ipv6
 	local lan_access peer_to_lan lan_zone
 
 	is_running && running=1
@@ -168,7 +168,8 @@ do_state() {
 	name=$(uci_get name)
 	busy_poll=$(uci_get busy_poll);		busy_poll=${busy_poll:-0}
 	log_level=$(uci_get log_level)
-	case "$log_level" in info|debug) ;; *) log_level=warn ;; esac
+	case "$log_level" in warn|debug) ;; *) log_level=info ;; esac
+	ipv6=$(uci_get_bool ipv6 0)
 	lan_access=$(uci_get_bool lan_access 1)
 	peer_to_lan=$(uci_get_bool peer_to_lan 0)
 	lan_zone=$(uci_get lan_zone);	lan_zone=${lan_zone:-lan}
@@ -179,7 +180,7 @@ do_state() {
 "token_hint":$(jstr "$token_hint"),
 "dev":$(jstr "$dev"),"mtu":$mtu,"bind":$(jstr "$bind"),"port":$port,"idle":$idle,
 "routes":$(jstr "$routes"),"stun":$(jstr "$stun"),"name":$(jstr "$name"),
-"busy_poll":$(jstr "$busy_poll"),"log_level":$(jstr "$log_level"),
+"busy_poll":$(jstr "$busy_poll"),"log_level":$(jstr "$log_level"),"ipv6":$ipv6,
 "lan_access":$lan_access,"peer_to_lan":$peer_to_lan,"lan_zone":$(jstr "$lan_zone"),
 "peers":$(peers_json)}
 EOF
@@ -296,6 +297,13 @@ do_apply() {
 		''|0)	$PROG config unset busy_poll --data-dir "$DATA_DIR" >/dev/null 2>&1 || true ;;
 		*)	$PROG config set busy_poll "$v" --data-dir "$DATA_DIR" >/dev/null 2>&1 || true ;;
 	esac
+
+	# IPv6 开关（0.2.4+ 才认这个键，默认关闭）：老版本不认识，失败忽略
+	if [ "$(uci_get_bool ipv6 0)" = 1 ]; then
+		$PROG config set ipv6 on --data-dir "$DATA_DIR" >/dev/null 2>&1 || true
+	else
+		$PROG config set ipv6 off --data-dir "$DATA_DIR" >/dev/null 2>&1 || true
+	fi
 
 	v=$(uci_get routes)
 	if [ -n "$v" ]; then

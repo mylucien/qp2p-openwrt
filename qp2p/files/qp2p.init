@@ -38,11 +38,11 @@ start_service() {
 	config_get port main port '51820'
 	# 日志打印等级（LuCI 日志页可改）：传给 qp2p 的 RUST_LOG。
 	# 只影响 tracing 日志（[runner]/[wire] 等），用户提示行不受影响。
-	config_get log_level main log_level 'warn'
+	config_get log_level main log_level 'info'
 	case "$log_level" in
-		info)	rust_log='qp2p=info,qp2p_core=info' ;;
+		warn)	rust_log='qp2p=warn,qp2p_core=warn' ;;
 		debug)	rust_log='qp2p=debug,qp2p_core=debug' ;;
-		*)	rust_log='qp2p=warn,qp2p_core=warn' ;;
+		*)	rust_log='qp2p=info,qp2p_core=info' ;;
 	esac
 
 	# UCI 是唯一来源：每次启动都把设置同步进 config.toml，避免两份配置打架

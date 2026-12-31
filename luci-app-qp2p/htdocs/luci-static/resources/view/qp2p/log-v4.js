@@ -23,8 +23,8 @@
 var INSET = 'var(--section-inset,1.25rem)';
 
 var LOG_LEVELS = [
-	[ 'warn', '警告（warn，默认）' ],
-	[ 'info', '信息（info）' ],
+	[ 'warn', '警告（warn）' ],
+	[ 'info', '信息（info，默认）' ],
 	[ 'debug', '调试（debug，详细）' ]
 ];
 
@@ -55,7 +55,7 @@ return view.extend({
 		return Promise.all([ ctl.log(300), ctl.state() ]).then(function (res) {
 			return {
 				text: res[0] || '',
-				logLevel: (res[1] && res[1].log_level) || 'warn'
+				logLevel: (res[1] && res[1].log_level) || 'info'
 			};
 		});
 	},
@@ -84,7 +84,7 @@ return view.extend({
 		var self = this;
 
 		this.text = (data && data.text) || '';
-		this.logLevel = (data && data.logLevel) || 'warn';
+		this.logLevel = (data && data.logLevel) || 'info';
 		this.switching = false;
 
 		this.autoscroll = E('input', { 'type': 'checkbox' });
